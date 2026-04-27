@@ -1,0 +1,6 @@
+inventory.ini
+*.local
+
+# Python
+__pycache__/
+*.pyc
