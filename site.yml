@@ -1,0 +1,118 @@
+---
+- name: Deploy Lab4 HTTP Service
+  hosts: lab4
+  become: yes
+  vars:
+    service_name: lab4-service
+    service_dir: /opt/lab4-service
+    html_dir: /opt/lab4-service/html
+    healthcheck_script: /usr/local/bin/lab4-healthcheck.sh
+    student_surname: yakovleva
+
+  tasks:
+    - name: Install required packages
+      apt:
+        name:
+          - python3
+          - curl
+        state: present
+        update_cache: yes
+
+    - name: Create service directories
+      file:
+        path: "{{ item }}"
+        state: directory
+        owner: www-data
+        group: www-data
+        mode: '0755'
+      loop:
+        - "{{ service_dir }}"
+        - "{{ html_dir }}"
+
+    - name: Deploy index.html
+      copy:
+        content: |
+          <!DOCTYPE html>
+          <html>
+          <head>
+              <title>Lab4 Service</title>
+          </head>
+          <body>
+              <h1>Lab4</h1>
+              <p>Student: {{ student_surname }}</p>
+              <p>Service is running!</p>
+          </body>
+          </html>
+        dest: "{{ html_dir }}/index.html"
+        owner: www-data
+        group: www-data
+        mode: '0644'
+
+    - name: Copy service.sh script
+      copy:
+        src: service.sh
+        dest: "{{ service_dir }}/service.sh"
+        owner: www-data
+        group: www-data
+        mode: '0755'
+
+    - name: Copy healthcheck script
+      copy:
+        src: lab4-healthcheck.sh
+        dest: "{{ healthcheck_script }}"
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Create systemd unit file
+      copy:
+        dest: "/etc/systemd/system/{{ service_name }}.service"
+        content: |
+          [Unit]
+          Description=Lab4 HTTP Service
+          After=network.target
+
+          [Service]
+          Type=simple
+          User=www-data
+          Group=www-data
+          WorkingDirectory={{ service_dir }}
+          ExecStart={{ service_dir }}/service.sh
+          Restart=on-failure
+          RestartSec=5
+          StandardOutput=journal
+          StandardError=journal
+
+          [Install]
+          WantedBy=multi-user.target
+        owner: root
+        group: root
+        mode: '0644'
+      notify:
+        - reload systemd
+
+    - name: Start and enable service
+      systemd:
+        name: "{{ service_name }}"
+        state: started
+        enabled: yes
+        daemon_reload: yes
+
+    - name: Check if service is healthy
+      uri:
+        url: http://127.0.0.1:8000/
+        status_code: 200
+        timeout: 5
+      register: healthcheck_result
+      retries: 3
+      delay: 2
+      until: healthcheck_result.status == 200
+
+    - name: Display healthcheck result
+      debug:
+        msg: "Service is healthy! HTTP {{ healthcheck_result.status }}"
+
+  handlers:
+    - name: reload systemd
+      systemd:
+        daemon_reload: yes
